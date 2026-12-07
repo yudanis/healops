@@ -1,0 +1,30 @@
+# dependencies
+node_modules/
+.yarn/
+
+# builds
+dist/
+build/
+.next/
+out/
+
+# env & secrets
+.env
+.env.*
+!.env.example
+
+# prisma
+*.db
+*.db-journal
+
+# logs
+*.log
+logs/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/
+
+# nested independent CubeTimer repo (kept separate)
+cubetimer/

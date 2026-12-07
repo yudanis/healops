@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: healops-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: healops
+      POSTGRES_PASSWORD: healops
+      POSTGRES_DB: healops
+    ports:
+      - "5432:5432"
+    volumes:
+      - healops-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U healops -d healops"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Optional Docker-managed Redis. Disabled by default because a local Redis
+  # already runs on 6379. Enable with:
+  #   docker compose --profile docker-redis up -d
+  redis:
+    image: redis:7-alpine
+    container_name: healops-redis
+    profiles: ["docker-redis"]
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - healops-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  healops-postgres-data:
+  healops-redis-data:

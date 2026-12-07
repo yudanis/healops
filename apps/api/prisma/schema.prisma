@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ErrorEvent {
+  id              String   @id @default(cuid())
+  provider        String
+  externalEventId String
+  projectId       String
+  repositoryId    String
+  message         String
+  exceptionType   String?
+  stackTrace      String[]
+  fingerprint     String
+  environment     String?
+  release         String?
+  metadata        Json?
+  occurrenceCount Int?
+  firstSeenAt     DateTime?
+  lastSeenAt      DateTime?
+  createdAt       DateTime @default(now())
+
+  investigations Investigation[]
+
+  @@unique([provider, externalEventId])
+  @@index([provider, fingerprint])
+}
+
+model Investigation {
+  id           String   @id @default(cuid())
+  eventId      String
+  event        ErrorEvent @relation(fields: [eventId], references: [id])
+  status       String   @default("received")
+  diagnosis    Json?
+  patch        Json?
+  verification Json?
+  pullRequest  Json?
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  artifacts Artifact[]
+
+  @@index([status])
+}
+
+model Artifact {
+  id              String        @id @default(cuid())
+  investigationId String
+  investigation   Investigation @relation(fields: [investigationId], references: [id], onDelete: Cascade)
+  kind            String
+  content         String
+  createdAt       DateTime      @default(now())
+
+  @@index([investigationId])
+}
