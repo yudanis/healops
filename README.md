@@ -140,7 +140,7 @@ HealOps (root `.env`):
 | `REDIS_URL` | `redis://localhost:6379` | BullMQ connection |
 | `SENTRY_WEBHOOK_SECRET` | `change-me` | HMAC secret for webhook verification |
 | `SENTRY_CLIENT_SECRET` | `change-me` | Fallback verification secret |
-| `SENTRY_PROJECT_REPOSITORIES` | `cubetimer=yudanis/cubetimer` | Sentry project slug to `owner/name` map |
+| `SENTRY_PROJECT_REPOSITORIES` | `cubetimer-server=yudanis/cubetimer,cubetimer-web=yudanis/cubetimer` | Sentry project slug to `owner/name` map |
 | `SENTRY_DEFAULT_REPOSITORY` | `yudanis/cubetimer` | Fallback repository |
 | `GITHUB_TOKEN` | empty | Narrowly scoped repo token |
 | `GITHUB_ALLOWED_REPOSITORIES` | empty | Comma-separated `owner/name` allowlist |
@@ -189,6 +189,51 @@ Open `http://localhost:3000` for the timer. Set `SENTRY_DSN` in
 `cubetimer/.env` to forward real errors to HealOps. For local demos,
 `GET http://localhost:4001/debug/error` throws a sample error when
 `ENABLE_TEST_ERRORS=true`.
+
+### Sentry projects
+
+CubeTimer is instrumented with two Sentry projects in the `global-solusindo-asia` org:
+
+| Project | Surface | SDK | DSN variable |
+| --- | --- | --- | --- |
+| `cubetimer-server` | NestJS API | `@sentry/nestjs` | `SENTRY_DSN` in `cubetimer/.env` |
+| `cubetimer-web` | Next.js web | `@sentry/nextjs` | `NEXT_PUBLIC_SENTRY_DSN` in `apps/web/.env.local` |
+
+Both projects capture errors, tracing, and logs; the web project also enables
+Session Replay. The API runs profiling with the `@sentry/profiling-node`
+integration. Set `SENTRY_RELEASE` / `NEXT_PUBLIC_SENTRY_RELEASE` in production
+so issues link to releases.
+
+For readable production web stack traces, set `SENTRY_AUTH_TOKEN` (an org auth
+token with release access) when running `next build`; `withSentryConfig` uploads
+source maps to `cubetimer-web`. Never commit the token.
+
+### Connecting Sentry to HealOps
+
+Both projects deliver issue alerts to HealOps through one internal Sentry
+integration:
+
+1. In Sentry, create an **internal integration** named `HealOps` with the
+   `event:read` scope and **Alert Rule Action** enabled. Point its webhook URL
+   at `https://<public-api-host>/webhooks/sentry`.
+2. For local development, expose the API with `ngrok http 4000` and use the
+   generated `https://<tunnel>.ngrok-free.app/webhooks/sentry` URL.
+3. Copy the integration's **Client Secret** into `SENTRY_WEBHOOK_SECRET` (and
+   `SENTRY_CLIENT_SECRET`) in the root `.env`, then restart the API.
+4. In each Sentry project (`cubetimer-server`, `cubetimer-web`), create an issue
+   alert:
+   - Name: `HealOps: notify on new issue`
+   - Triggers: `first-seen` and `regression`
+   - Action: `webhook` to the `HealOps` integration
+   - Frequency: 5 minutes
+   - Environment: any
+
+Sentry identifies the source project with the numeric `data.event.project` id
+and the project-scoped `data.event.url`. HealOps parses both, so the same error
+in the server and web projects becomes two independent investigations. Both
+projects have been verified end to end: Sentry delivered `202 Accepted`
+webhooks, HealOps persisted `ErrorEvent`/`Investigation` rows, and the worker
+processed the queued jobs.
 
 ## Safety model
 

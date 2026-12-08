@@ -32,6 +32,25 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+function asIdString(value: unknown): string | undefined {
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  return undefined;
+}
+
+function extractProjectSlugFromUrl(value: unknown): string | undefined {
+  const raw = asString(value);
+  if (!raw) {
+    return undefined;
+  }
+  const match = raw.match(/\/projects\/[^/]+\/([^/]+)\//);
+  return match?.[1];
+}
+
 function asNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
@@ -126,10 +145,13 @@ export class SentryMonitoringProvider implements MonitoringProvider {
     const projectSlug =
       asString(project?.slug) ??
       asString(event?.project_slug) ??
-      asString(project?.name);
+      asString(project?.name) ??
+      extractProjectSlugFromUrl(event?.url) ??
+      extractProjectSlugFromUrl(event?.web_url);
     const projectId =
       asString(project?.id) ??
       asString(event?.project_id) ??
+      asIdString(event?.project) ??
       projectSlug ??
       "unknown";
 
@@ -143,12 +165,15 @@ export class SentryMonitoringProvider implements MonitoringProvider {
       "unknown/unknown";
 
     const fingerprintValue = event?.fingerprint;
-    const fingerprint = Array.isArray(fingerprintValue)
+    const rawFingerprint = Array.isArray(fingerprintValue)
       ? fingerprintValue.map(String).join("|")
       : (asString(fingerprintValue) ??
         asString(issue?.id) ??
         asString(event?.event_id) ??
         "unknown-fingerprint");
+    // Scope fingerprints by project so the same error in the web and server
+    // projects is tracked as two independent investigations.
+    const fingerprint = `${projectSlug ?? projectId}:${rawFingerprint}`;
 
     const message =
       asString(event?.title) ??
@@ -185,7 +210,7 @@ export class SentryMonitoringProvider implements MonitoringProvider {
         projectSlug,
         level: asString(issue?.level),
         culprit: asString(issue?.culprit),
-        permalink: asString(issue?.permalink),
+        permalink: asString(issue?.permalink) ?? asString(event?.web_url),
       },
     };
   }
