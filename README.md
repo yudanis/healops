@@ -31,6 +31,9 @@ The core domain logic lives in `packages/core` with no framework or vendor
 dependencies. Sentry, GitHub, OpenAI, and the execution sandbox are implemented
 as providers behind interfaces in `packages/core/src/interfaces`.
 
+See `docs/architecture.md` for current conventions, dependency rules, testing,
+and milestone status.
+
 ## Repository layout
 
 ```
@@ -48,16 +51,18 @@ cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
 
 ## Project status
 
-| Stage | Description | Status |
+| Milestone | Description | Status |
 | --- | --- | --- |
-| 1 | Webhook receive, verify, normalize, dedupe, persist, enqueue | Done |
-| 2 | Investigation worker (repo context + AI diagnosis) | Next |
-| 3 | Patch generation | Planned |
-| 4 | Isolated verification | Planned |
-| 5 | Pull request creation | Planned |
-| 6 | End-to-end autonomous repair demo | Planned |
+| 1 | Foundation: monorepo, contracts, configuration, logging, fakes/tests | Done |
+| 2 | Sentry ingestion, persistence, deduplication, enqueue | Done |
+| 3 | GitHub read access + AI diagnosis | Next |
+| 4 | Patch and regression-test generation | Planned |
+| 5 | Isolated Docker verification | Planned |
+| 6 | GitHub branch/commit/PR delivery | Planned |
+| 7 | Dashboard and end-to-end demo | Planned |
 
-The worker currently logs the incoming investigation job as a stub.
+The worker currently logs the incoming investigation job as a stub. Foundation
+tests run against fake providers and require no external services.
 
 ## Prerequisites
 
@@ -87,6 +92,9 @@ yarn prisma:migrate
 # 4. Run (two terminals)
 yarn dev:api                # http://localhost:4000
 yarn dev:worker
+
+# 5. Run foundation tests (no external services required)
+yarn test
 ```
 
 Verify:
@@ -95,6 +103,20 @@ Verify:
 curl http://localhost:4000/health
 open http://localhost:4000/docs
 ```
+
+## Testing
+
+Foundation tests use Node's built-in test runner with `tsx` and fake providers.
+They do not require PostgreSQL, Redis, Sentry, GitHub, OpenAI, or Docker.
+
+```bash
+yarn test
+```
+
+The suite covers webhook rejection, event persistence, fingerprint
+deduplication, repository allowlist enforcement, non-code diagnosis handling,
+verification retries/failures, successful pull-request handoff, configuration
+validation, and log redaction in `packages/core` and `packages/shared`.
 
 ## API reference
 
@@ -125,8 +147,9 @@ yarn webhook:mock
 ```
 
 This posts a correctly signed Sentry-shaped payload to the local API and prints
-the response. It uses `SENTRY_WEBHOOK_SECRET` from `.env` (`change-me` by
-default) and a unique event id each run.
+the response. It reads `SENTRY_WEBHOOK_SECRET` from `.env` and exits with a
+clear error if the value is missing or still a placeholder such as `change-me`.
+Set a real development secret before running the mock.
 
 ## Environment variables
 
@@ -152,6 +175,14 @@ HealOps (root `.env`):
 The API and worker load the root `.env` automatically. Prisma CLI scripts load
 it via `dotenv-cli` because Prisma runs from the workspace directory.
 
+Configuration is validated at startup. Invalid ports, timeouts, URLs,
+repository IDs, project mappings, or branch names cause a `ConfigurationError`
+before the process starts. Placeholder secrets such as `change-me` are treated
+as unset. Production requires explicit `DATABASE_URL`, `REDIS_URL`, and a real
+`SENTRY_WEBHOOK_SECRET` (or `SENTRY_CLIENT_SECRET`). A `GITHUB_TOKEN` requires a
+non-empty `GITHUB_ALLOWED_REPOSITORIES`. Validation errors name variables but
+never include secret values.
+
 ## Scripts
 
 | Command | Description |
@@ -160,6 +191,7 @@ it via `dotenv-cli` because Prisma runs from the workspace directory.
 | `yarn dev:worker` | Build packages, then run the worker in watch mode |
 | `yarn build` | Build packages, API, and worker |
 | `yarn typecheck` | Build packages and typecheck API + worker |
+| `yarn test` | Run shared/core foundation tests with fake providers |
 | `yarn db:up` / `yarn db:down` | Start/stop the HealOps PostgreSQL container |
 | `yarn prisma:generate` | Regenerate the Prisma client |
 | `yarn prisma:migrate` | Apply migrations in development |

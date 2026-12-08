@@ -12,7 +12,18 @@ import { createHmac } from "node:crypto";
 const baseUrl =
   process.env.HEALOPS_API_URL ??
   `http://localhost:${process.env.PORT ?? "4000"}`;
-const secret = process.env.SENTRY_WEBHOOK_SECRET ?? "change-me";
+const secret = process.env.SENTRY_WEBHOOK_SECRET?.trim();
+const placeholderSecret = !secret || ["change-me", "changeme", "test"].includes(
+  secret.toLowerCase(),
+);
+
+if (placeholderSecret) {
+  console.error(
+    "Set a non-placeholder SENTRY_WEBHOOK_SECRET in .env before running yarn webhook:mock.",
+  );
+  process.exit(1);
+}
+
 const eventId = `evt-mock-${Date.now()}`;
 
 const payload = {

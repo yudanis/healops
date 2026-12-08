@@ -136,9 +136,9 @@ export class HealOpsOrchestrator {
     }
 
     const repo = repositoryRefFromId(event.repositoryId);
-    if (event.release) {
-      repo.ref = event.release;
-    }
+    // The base branch is trusted HealOps configuration. Never use
+    // webhook-supplied release data as a checkout ref.
+    repo.ref = this.deps.policy.baseBranch;
 
     await storage.updateInvestigation(investigationId, {
       status: "investigating",
@@ -171,9 +171,7 @@ export class HealOpsOrchestrator {
     const verification = await this.verifyWithRetries(
       investigationId,
       repo,
-      event,
       patch,
-      diagnosis,
     );
 
     if (!verification || !verification.passed) {
@@ -242,9 +240,7 @@ export class HealOpsOrchestrator {
   private async verifyWithRetries(
     investigationId: string,
     repo: RepositoryRef,
-    event: NormalizedErrorEvent,
     patch: ProposedPatch,
-    _diagnosis: Diagnosis,
   ): Promise<VerificationResult | undefined> {
     const attempts = Math.max(1, this.deps.policy.maxRepairAttempts);
     let result: VerificationResult | undefined;
@@ -256,7 +252,7 @@ export class HealOpsOrchestrator {
 
       result = await this.deps.execution.verify({
         repository: repo,
-        commit: event.release,
+        commit: repo.ref,
         patch,
       });
 
