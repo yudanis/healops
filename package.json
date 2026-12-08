@@ -19,7 +19,8 @@
     "db:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
     "db:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
     "prisma:generate": "yarn workspace @healops/api prisma:generate",
-    "prisma:migrate": "yarn workspace @healops/api prisma:migrate"
+    "prisma:migrate": "yarn workspace @healops/api prisma:migrate",
+    "webhook:mock": "dotenv -e .env -- node scripts/send-mock-sentry-webhook.mjs"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
