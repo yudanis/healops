@@ -35,11 +35,14 @@ PostgreSQL                                              [ BullMQ worker ]
   JSON logging, secret redaction, and common types.
 - **Sentry adapter** (`packages/monitoring/sentry`): HMAC verification and
   Sentry payload normalization.
+- **GitHub adapter** (`packages/repositories/github`): read-only source-file and
+  recent-commit retrieval. Pull-request creation is not implemented yet.
 
 ## Dependency direction
 
 ```
 monitoring/sentry  -->  core
+repositories/github --> core
 apps/api           -->  core, shared, monitoring/sentry
 apps/worker        -->  core, shared
 core               -->  shared (types only)
@@ -93,6 +96,7 @@ worker starts:
   `SENTRY_WEBHOOK_SECRET` (or `SENTRY_CLIENT_SECRET`);
 - placeholder secrets such as `change-me` are treated as unset;
 - `GITHUB_ALLOWED_REPOSITORIES` is required when `GITHUB_TOKEN` is set;
+- `GITHUB_API_URL` must be HTTPS and `GITHUB_TIMEOUT_MS` is bounded;
 - validation errors name variables but never include secret values.
 
 Passing an explicit environment object to `loadConfig(env)` skips `.env`
@@ -130,13 +134,15 @@ yarn test
 # or per package
 yarn workspace @healops/shared test
 yarn workspace @healops/core test
+yarn workspace @healops/repository-github test
 ```
 
 Fakes live in `packages/core/test/fakes.ts` and cover monitoring, storage,
 repository, AI, execution, and logging. The suite covers webhook rejection,
 event persistence, fingerprint deduplication, allowlist rejection, non-code
 diagnoses, verification retries/failures, successful PR handoff, configuration
-validation, and secret redaction.
+validation, secret redaction, and GitHub allowlisting/source retrieval with a
+mocked HTTP boundary.
 
 ## Security invariants
 
@@ -155,7 +161,7 @@ validation, and secret redaction.
 | --- | --- | --- |
 | 1 | Foundation: monorepo, contracts, config, logging, fakes/tests | Done |
 | 2 | Sentry webhook ingestion, persistence, deduplication, enqueue | Done |
-| 3 | GitHub read access + AI diagnosis | Next |
+| 3 | GitHub read access + AI diagnosis | In progress |
 | 4 | Patch and regression-test generation | Planned |
 | 5 | Isolated Docker verification | Planned |
 | 6 | GitHub branch/commit/PR delivery | Planned |
@@ -164,7 +170,8 @@ validation, and secret redaction.
 ### Known gaps
 
 - The worker still returns a stub instead of invoking the orchestrator.
-- No GitHub, OpenAI, Docker, or dashboard adapters yet.
+- GitHub read access exists; OpenAI, Docker, and dashboard adapters do not yet.
+- The GitHub adapter is not wired into the worker; PR creation is not implemented.
 - No `InvestigationAttempt`, `Artifact` audit pipeline, or correlation IDs
   across API/queue/provider boundaries yet.
 - State-machine transition validation is not enforced beyond the current

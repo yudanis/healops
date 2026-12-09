@@ -44,6 +44,7 @@ packages/
   core/                   Framework-independent domain contracts + orchestrator
   shared/                 Config loading, structured logger, shared types
   monitoring/sentry/      Sentry webhook verification + normalization
+  repositories/github/    Read-only GitHub source/commit adapter
 infrastructure/docker/    PostgreSQL (and optional Redis) for local development
 scripts/                  Developer utilities (mock Sentry webhook)
 cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
@@ -55,14 +56,17 @@ cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
 | --- | --- | --- |
 | 1 | Foundation: monorepo, contracts, configuration, logging, fakes/tests | Done |
 | 2 | Sentry ingestion, persistence, deduplication, enqueue | Done |
-| 3 | GitHub read access + AI diagnosis | Next |
+| 3 | GitHub read access + AI diagnosis | In progress |
 | 4 | Patch and regression-test generation | Planned |
 | 5 | Isolated Docker verification | Planned |
 | 6 | GitHub branch/commit/PR delivery | Planned |
 | 7 | Dashboard and end-to-end demo | Planned |
 
-The worker currently logs the incoming investigation job as a stub. Foundation
-tests run against fake providers and require no external services.
+The GitHub read-only adapter (`getFile`, `getRecentCommits`) is implemented and
+tested. Pull-request creation is intentionally deferred. The worker still logs
+the incoming investigation job as a stub; OpenAI diagnosis and worker wiring are
+next. Foundation tests run against fake providers/mocked HTTP and require no
+external services.
 
 ## Prerequisites
 
@@ -116,7 +120,10 @@ yarn test
 The suite covers webhook rejection, event persistence, fingerprint
 deduplication, repository allowlist enforcement, non-code diagnosis handling,
 verification retries/failures, successful pull-request handoff, configuration
-validation, and log redaction in `packages/core` and `packages/shared`.
+validation, and log redaction in `packages/core`, `packages/shared`, and
+`packages/repositories/github`. GitHub tests cover allowlisting, source
+decoding, commit mapping, path traversal rejection, size limits, and API/rate
+limit failures using a mocked fetch.
 
 ## API reference
 
@@ -168,6 +175,8 @@ HealOps (root `.env`):
 | `GITHUB_TOKEN` | empty | Narrowly scoped repo token |
 | `GITHUB_ALLOWED_REPOSITORIES` | empty | Comma-separated `owner/name` allowlist |
 | `GITHUB_BASE_BRANCH` | `main` | PR base branch |
+| `GITHUB_API_URL` | `https://api.github.com` | GitHub API base URL (HTTPS) |
+| `GITHUB_TIMEOUT_MS` | `10000` | GitHub request timeout |
 | `OPENAI_API_KEY` | empty | AI provider key |
 | `OPENAI_MODEL` | `gpt-4o-mini` | AI model |
 | `EXECUTION_TIMEOUT_MS` | `300000` | Verification timeout |

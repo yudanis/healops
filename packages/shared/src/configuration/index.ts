@@ -26,6 +26,8 @@ export interface GithubConfig {
   token?: string;
   allowedRepositories: string[];
   baseBranch: string;
+  apiUrl: string;
+  timeoutMs: number;
 }
 
 export interface OpenAiConfig {
@@ -55,6 +57,8 @@ const DEFAULT_DATABASE_URL =
   "postgresql://healops:healops@localhost:5432/healops?schema=public";
 const DEFAULT_REDIS_URL = "redis://localhost:6379";
 const DEFAULT_BASE_BRANCH = "main";
+const DEFAULT_GITHUB_API_URL = "https://api.github.com";
+const DEFAULT_GITHUB_TIMEOUT_MS = 10_000;
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
 const DEFAULT_EXECUTION_TIMEOUT_MS = 300_000;
 const MAX_EXECUTION_TIMEOUT_MS = 86_400_000;
@@ -301,6 +305,17 @@ export function loadConfig(env?: Env): AppConfig {
       "GITHUB_ALLOWED_REPOSITORIES must not be empty when GITHUB_TOKEN is set",
     );
   }
+  const githubApiUrl =
+    source.GITHUB_API_URL?.trim() || DEFAULT_GITHUB_API_URL;
+  validateUrl("GITHUB_API_URL", githubApiUrl, ["https:"], issues);
+  const githubTimeoutMs = parseIntInRange(
+    "GITHUB_TIMEOUT_MS",
+    source.GITHUB_TIMEOUT_MS,
+    DEFAULT_GITHUB_TIMEOUT_MS,
+    1_000,
+    120_000,
+    issues,
+  );
 
   const openaiModel =
     source.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
@@ -332,6 +347,8 @@ export function loadConfig(env?: Env): AppConfig {
       token: githubToken,
       allowedRepositories,
       baseBranch,
+      apiUrl: githubApiUrl,
+      timeoutMs: githubTimeoutMs,
     },
     openai: {
       apiKey: openaiApiKey,

@@ -36,6 +36,8 @@ describe("loadConfig", () => {
     assert.deepEqual(config.sentry.projectRepositories, {});
     assert.equal(config.github.baseBranch, "main");
     assert.deepEqual(config.github.allowedRepositories, []);
+    assert.equal(config.github.apiUrl, "https://api.github.com");
+    assert.equal(config.github.timeoutMs, 10_000);
     assert.equal(config.openai.model, "gpt-4o-mini");
     assert.equal(config.execution.timeoutMs, 300_000);
   });
@@ -50,6 +52,8 @@ describe("loadConfig", () => {
       SENTRY_DEFAULT_REPOSITORY: "owner/cubetimer",
       GITHUB_ALLOWED_REPOSITORIES: "owner/cubetimer",
       GITHUB_BASE_BRANCH: "release/1.x",
+      GITHUB_API_URL: "https://github.example.test/api/v3",
+      GITHUB_TIMEOUT_MS: "2500",
       EXECUTION_TIMEOUT_MS: "1500",
       OPENAI_MODEL: "gpt-test",
     });
@@ -62,6 +66,8 @@ describe("loadConfig", () => {
     assert.equal(config.sentry.defaultRepositoryId, "owner/cubetimer");
     assert.deepEqual(config.github.allowedRepositories, ["owner/cubetimer"]);
     assert.equal(config.github.baseBranch, "release/1.x");
+    assert.equal(config.github.apiUrl, "https://github.example.test/api/v3");
+    assert.equal(config.github.timeoutMs, 2500);
     assert.equal(config.execution.timeoutMs, 1500);
     assert.equal(config.openai.model, "gpt-test");
   });

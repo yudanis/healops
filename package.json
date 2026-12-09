@@ -9,11 +9,11 @@
     "packages/*/*"
   ],
   "scripts": {
-    "build:packages": "yarn workspace @healops/shared build && yarn workspace @healops/core build && yarn workspace @healops/monitoring-sentry build",
+    "build:packages": "yarn workspace @healops/shared build && yarn workspace @healops/core build && yarn workspace @healops/monitoring-sentry build && yarn workspace @healops/repository-github build",
     "build": "yarn build:packages && yarn workspace @healops/api build && yarn workspace @healops/worker build",
     "typecheck": "yarn build:packages && yarn workspace @healops/api typecheck && yarn workspace @healops/worker typecheck",
     "lint": "echo \"healops: no lint configured yet\"",
-    "test": "yarn workspace @healops/shared test && yarn workspace @healops/core test",
+    "test": "yarn workspace @healops/shared test && yarn workspace @healops/core test && yarn workspace @healops/repository-github test",
     "dev:api": "yarn build:packages && yarn workspace @healops/api dev",
     "dev:worker": "yarn build:packages && yarn workspace @healops/worker dev",
     "db:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
