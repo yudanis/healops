@@ -36,7 +36,8 @@ PostgreSQL                                              [ BullMQ worker ]
 - **Sentry adapter** (`packages/monitoring/sentry`): HMAC verification and
   Sentry payload normalization.
 - **GitHub adapter** (`packages/repositories/github`): read-only source-file and
-  recent-commit retrieval. Pull-request creation is not implemented yet.
+  recent-commit retrieval. Pull-request creation is not implemented yet. See
+  [`github-repository-adapter.md`](./github-repository-adapter.md) for its flow.
 
 ## Dependency direction
 
