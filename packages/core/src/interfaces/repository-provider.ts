@@ -17,21 +17,6 @@ export interface CommitInfo {
   url?: string;
 }
 
-export interface CreatePullRequestInput {
-  repository: RepositoryRef;
-  baseBranch: string;
-  headBranch: string;
-  title: string;
-  body: string;
-  changes: RepositoryFile[];
-  commitMessage: string;
-}
-
-export interface PullRequest {
-  number: number;
-  url: string;
-}
-
 export interface RepositoryProvider {
   getName(): string;
 
@@ -44,6 +29,4 @@ export interface RepositoryProvider {
     repository: RepositoryRef,
     limit?: number,
   ): Promise<CommitInfo[]>;
-
-  createPullRequest(input: CreatePullRequestInput): Promise<PullRequest>;
 }

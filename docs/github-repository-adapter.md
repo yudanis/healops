@@ -12,7 +12,7 @@ boundary that will supply repository context to the eventual AI diagnosis step.
 
 | Component | Responsibility |
 | --- | --- |
-| `GitHubRepositoryProvider` | Implements `getFile`, `getRecentCommits`, and the deferred `createPullRequest` |
+| `GitHubRepositoryProvider` | Implements `getFile` and `getRecentCommits` |
 | `RepositoryProvider` | Core interface consumed by the orchestrator |
 | GitHub REST API | Source of repository contents and commit metadata |
 | Environment config | Provides token, allowlist, API URL, and timeout |
@@ -106,8 +106,9 @@ All requests go through one private method:
   the adapter independently validates it against configuration.
 - **No network for rejected input:** allowlist, repository-shape, and path checks
   run before any HTTP request.
-- **Read-only:** the adapter only reads files and commits. Pull-request creation
-  throws `NotImplementedError`.
+- **Read-only:** the adapter only reads files and commits. PR delivery is a
+  separate `DeliveryProvider` concern; see
+  [`n8n-pr-delivery.md`](./n8n-pr-delivery.md).
 - **Path confinement:** absolute paths, Windows drive paths, NUL bytes, empty
   segments, `.` segments, and `..` segments are rejected.
 - **Bounded work:** request timeout and maximum file size are configurable and
@@ -125,7 +126,7 @@ All requests go through one private method:
 - No multi-page commit retrieval beyond the 100-commit page limit.
 - No caching.
 - No branch validation or directory listing.
-- `createPullRequest` is intentionally deferred to a later milestone.
+- PR creation is not part of this adapter; it is handled by a delivery provider.
 - Non-file, unrecognized-encoding, and oversized responses are not normalized
   into a diagnosis-ready context yet.
 
@@ -141,8 +142,7 @@ They cover:
 - path traversal and absolute paths;
 - file-size limits;
 - commit mapping and ref handling;
-- rate-limit and API failures;
-- the deferred PR-creation path.
+- rate-limit and API failures.
 
 Run:
 

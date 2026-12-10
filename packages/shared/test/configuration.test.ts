@@ -39,6 +39,9 @@ describe("loadConfig", () => {
     assert.equal(config.github.apiUrl, "https://api.github.com");
     assert.equal(config.github.timeoutMs, 10_000);
     assert.equal(config.openai.model, "gpt-4o-mini");
+    assert.equal(config.delivery.provider, "unavailable");
+    assert.equal(config.delivery.n8n.webhookUrl, undefined);
+    assert.equal(config.delivery.n8n.timeoutMs, 10_000);
     assert.equal(config.execution.timeoutMs, 300_000);
   });
 
@@ -54,6 +57,10 @@ describe("loadConfig", () => {
       GITHUB_BASE_BRANCH: "release/1.x",
       GITHUB_API_URL: "https://github.example.test/api/v3",
       GITHUB_TIMEOUT_MS: "2500",
+      DELIVERY_PROVIDER: "n8n",
+      N8N_WEBHOOK_URL: "https://n8n.example.test/webhook/healops-pr",
+      N8N_WEBHOOK_SECRET: "n8n-test-secret",
+      N8N_TIMEOUT_MS: "2500",
       EXECUTION_TIMEOUT_MS: "1500",
       OPENAI_MODEL: "gpt-test",
     });
@@ -68,8 +75,42 @@ describe("loadConfig", () => {
     assert.equal(config.github.baseBranch, "release/1.x");
     assert.equal(config.github.apiUrl, "https://github.example.test/api/v3");
     assert.equal(config.github.timeoutMs, 2500);
+    assert.equal(config.delivery.provider, "n8n");
+    assert.equal(
+      config.delivery.n8n.webhookUrl,
+      "https://n8n.example.test/webhook/healops-pr",
+    );
+    assert.equal(config.delivery.n8n.secret, "n8n-test-secret");
+    assert.equal(config.delivery.n8n.timeoutMs, 2500);
     assert.equal(config.execution.timeoutMs, 1500);
     assert.equal(config.openai.model, "gpt-test");
+  });
+
+  it("rejects unsupported delivery providers", () => {
+    expectConfigurationError(
+      () => loadConfig({ DELIVERY_PROVIDER: "github" }),
+      (error) => {
+        assert.ok(
+          error.issues.some((issue) =>
+            issue.startsWith("DELIVERY_PROVIDER"),
+          ),
+        );
+      },
+    );
+  });
+
+  it("requires n8n webhook settings when n8n delivery is selected", () => {
+    expectConfigurationError(
+      () => loadConfig({ DELIVERY_PROVIDER: "n8n" }),
+      (error) => {
+        assert.ok(
+          error.issues.some((issue) => issue.startsWith("N8N_WEBHOOK_URL")),
+        );
+        assert.ok(
+          error.issues.some((issue) => issue.startsWith("N8N_WEBHOOK_SECRET")),
+        );
+      },
+    );
   });
 
   it("rejects an invalid port", () => {

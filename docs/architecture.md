@@ -1,7 +1,9 @@
 # HealOps Architecture and Conventions
 
 **Status:** Milestone 1 (foundation) and Milestone 2 (Sentry ingestion) are
-implemented. Milestone 3 (repository and AI investigation) is next.
+implemented. Milestone 3 (repository and AI investigation) is in progress:
+GitHub reads and optional n8n PR delivery exist; OpenAI diagnosis, worker
+wiring, and direct GitHub delivery remain.
 
 This document records the architecture that actually exists in the repository.
 It is intentionally narrower than the implementation blueprint.
@@ -21,7 +23,8 @@ PostgreSQL                                              [ BullMQ worker ]
                                                               |
                                                               v
                                                     future: AI -> patch ->
-                                                    verify -> GitHub PR
+                                                    verify -> delivery
+                                                    (GitHub or n8n)
 ```
 
 - **API** (`apps/api`): receives Sentry webhooks, verifies signatures, persists
@@ -36,14 +39,18 @@ PostgreSQL                                              [ BullMQ worker ]
 - **Sentry adapter** (`packages/monitoring/sentry`): HMAC verification and
   Sentry payload normalization.
 - **GitHub adapter** (`packages/repositories/github`): read-only source-file and
-  recent-commit retrieval. Pull-request creation is not implemented yet. See
+  recent-commit retrieval. See
   [`github-repository-adapter.md`](./github-repository-adapter.md) for its flow.
+- **n8n delivery adapter** (`packages/delivery/n8n`): sends a signed
+  `DeliveryRequest` to an external n8n workflow and stores the returned PR URL.
+  See [`n8n-pr-delivery.md`](./n8n-pr-delivery.md) for the contract.
 
 ## Dependency direction
 
 ```
 monitoring/sentry  -->  core
 repositories/github --> core
+delivery/n8n       -->  core
 apps/api           -->  core, shared, monitoring/sentry
 apps/worker        -->  core, shared
 core               -->  shared (types only)
@@ -59,8 +66,9 @@ or CubeTimer. External behavior is supplied through the interfaces in
 Current contracts live in `packages/core/src`:
 
 - `NormalizedErrorEvent`
-- `MonitoringProvider`, `RepositoryProvider`, `AIProvider`,
+- `MonitoringProvider`, `RepositoryProvider`, `DeliveryProvider`, `AIProvider`,
   `ExecutionProvider`, `StorageProvider`, `NotificationProvider`
+- `DeliveryRequest`
 - `Diagnosis`, `ProposedPatch`, `VerificationResult`, `PullRequest`
 - `InvestigationStatus`
 - `INVESTIGATION_QUEUE`, `InvestigationJobData`
@@ -98,6 +106,8 @@ worker starts:
 - placeholder secrets such as `change-me` are treated as unset;
 - `GITHUB_ALLOWED_REPOSITORIES` is required when `GITHUB_TOKEN` is set;
 - `GITHUB_API_URL` must be HTTPS and `GITHUB_TIMEOUT_MS` is bounded;
+- `DELIVERY_PROVIDER` is `unavailable` or `n8n`; `n8n` requires a webhook URL
+  and secret, with HTTPS required in production;
 - validation errors name variables but never include secret values.
 
 Passing an explicit environment object to `loadConfig(env)` skips `.env`
@@ -118,11 +128,13 @@ provider interfaces:
 3. ask the AI provider for a diagnosis;
 4. classify infrastructure/configuration issues as non-code and stop;
 5. generate a patch, verify it with bounded retries, and only then call the
-   repository provider to open a pull request;
+   delivery provider to open a pull request;
 6. record status transitions and the final verification/PR result.
 
-The trusted configured `baseBranch` is used as the checkout ref. Webhook
-`release` values are untrusted and are never used as repository refs.
+Repository reads and PR delivery are separate contracts. The GitHub adapter only
+reads source; the n8n adapter only delivers a signed PR request. The trusted
+configured `baseBranch` is used as the checkout ref. Webhook `release` values
+are untrusted and are never used as repository refs.
 
 ## Testing
 
@@ -136,14 +148,15 @@ yarn test
 yarn workspace @healops/shared test
 yarn workspace @healops/core test
 yarn workspace @healops/repository-github test
+yarn workspace @healops/delivery-n8n test
 ```
 
 Fakes live in `packages/core/test/fakes.ts` and cover monitoring, storage,
 repository, AI, execution, and logging. The suite covers webhook rejection,
 event persistence, fingerprint deduplication, allowlist rejection, non-code
 diagnoses, verification retries/failures, successful PR handoff, configuration
-validation, secret redaction, and GitHub allowlisting/source retrieval with a
-mocked HTTP boundary.
+validation, secret redaction, GitHub allowlisting/source retrieval, and n8n
+payload signing/response validation with mocked HTTP boundaries.
 
 ## Security invariants
 
@@ -154,6 +167,8 @@ mocked HTTP boundary.
 - Repository access is allowlisted; webhook payloads cannot choose arbitrary
   repositories or shell commands.
 - Verification failures block pull-request creation.
+- External delivery requests are HMAC-signed and idempotency-keyed; write
+  credentials can live in n8n instead of HealOps.
 - HealOps never merges or deploys automatically.
 
 ## Milestone status
@@ -172,7 +187,9 @@ mocked HTTP boundary.
 
 - The worker still returns a stub instead of invoking the orchestrator.
 - GitHub read access exists; OpenAI, Docker, and dashboard adapters do not yet.
-- The GitHub adapter is not wired into the worker; PR creation is not implemented.
+- The n8n delivery adapter is not wired into the worker.
+- Direct GitHub PR delivery is not implemented; PR creation is an external
+  `DeliveryProvider` concern now.
 - No `InvestigationAttempt`, `Artifact` audit pipeline, or correlation IDs
   across API/queue/provider boundaries yet.
 - State-machine transition validation is not enforced beyond the current

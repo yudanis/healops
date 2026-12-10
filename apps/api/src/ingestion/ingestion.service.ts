@@ -10,6 +10,7 @@ import { QueueService } from "../queue/queue.service";
 import { PrismaStorageService } from "../storage/prisma-storage.service";
 import {
   UnavailableAIProvider,
+  UnavailableDeliveryProvider,
   UnavailableExecutionProvider,
   UnavailableRepositoryProvider,
 } from "./unavailable-providers";
@@ -32,6 +33,7 @@ export class IngestionService {
         defaultRepositoryId: config.sentry.defaultRepositoryId,
       }),
       repository: new UnavailableRepositoryProvider(),
+      delivery: new UnavailableDeliveryProvider(),
       ai: new UnavailableAIProvider(),
       execution: new UnavailableExecutionProvider(),
       storage,

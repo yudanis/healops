@@ -2,7 +2,8 @@ import type { Logger } from "@healops/shared";
 import type {
   AIProvider,
   CommitInfo,
-  CreatePullRequestInput,
+  DeliveryProvider,
+  DeliveryRequest,
   Diagnosis,
   ExecutionInput,
   ExecutionProvider,
@@ -132,7 +133,6 @@ export class InMemoryStorageProvider implements StorageProvider {
 export class FakeRepositoryProvider implements RepositoryProvider {
   readonly files = new Map<string, string>();
   commits: CommitInfo[] = [];
-  readonly pullRequests: CreatePullRequestInput[] = [];
   readonly requestedFiles: string[] = [];
 
   getName(): string {
@@ -157,10 +157,16 @@ export class FakeRepositoryProvider implements RepositoryProvider {
   ): Promise<CommitInfo[]> {
     return this.commits.slice(0, limit);
   }
+}
 
-  async createPullRequest(
-    input: CreatePullRequestInput,
-  ): Promise<PullRequest> {
+export class FakeDeliveryProvider implements DeliveryProvider {
+  readonly pullRequests: DeliveryRequest[] = [];
+
+  getName(): string {
+    return "fake-delivery";
+  }
+
+  async createPullRequest(input: DeliveryRequest): Promise<PullRequest> {
     this.pullRequests.push(input);
     return {
       number: this.pullRequests.length,

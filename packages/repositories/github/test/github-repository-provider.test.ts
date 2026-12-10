@@ -230,22 +230,4 @@ describe("GitHubRepositoryProvider", () => {
     );
   });
 
-  it("does not implement pull request creation yet", async () => {
-    const { fetch } = captureFetch(jsonResponse({}));
-    const provider = createProvider(fetch);
-
-    await assert.rejects(
-      () =>
-        provider.createPullRequest({
-          repository,
-          baseBranch: "main",
-          headBranch: "healops/fix",
-          title: "Fix",
-          body: "Body",
-          changes: [],
-          commitMessage: "Fix",
-        }),
-      /not implemented/,
-    );
-  });
 });

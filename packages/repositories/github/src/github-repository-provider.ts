@@ -1,7 +1,5 @@
 import type {
   CommitInfo,
-  CreatePullRequestInput,
-  PullRequest,
   RepositoryFile,
   RepositoryProvider,
   RepositoryRef,
@@ -94,13 +92,6 @@ export class GitHubTimeoutError extends GitHubRepositoryError {
   }
 }
 
-export class NotImplementedError extends GitHubRepositoryError {
-  constructor(operation: string) {
-    super(`${operation} is not implemented yet`);
-    this.name = "NotImplementedError";
-  }
-}
-
 interface GitHubContentResponse {
   type?: string;
   encoding?: string;
@@ -120,11 +111,7 @@ interface GitHubCommitResponse {
   };
 }
 
-/**
- * Read-only GitHub repository adapter.
- *
- * Pull-request creation is intentionally deferred to a later milestone.
- */
+/** Read-only GitHub repository adapter. */
 export class GitHubRepositoryProvider implements RepositoryProvider {
   private readonly token?: string;
   private readonly allowedRepositories: Set<string>;
@@ -210,12 +197,6 @@ export class GitHubRepositoryProvider implements RepositoryProvider {
       date: commit.commit?.author?.date,
       url: commit.html_url,
     }));
-  }
-
-  async createPullRequest(
-    _input: CreatePullRequestInput,
-  ): Promise<PullRequest> {
-    throw new NotImplementedError("GitHub pull request creation");
   }
 
   private assertAllowed(repository: RepositoryRef): void {

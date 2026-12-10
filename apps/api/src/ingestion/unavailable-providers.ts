@@ -1,6 +1,8 @@
 import type {
   AIProvider,
   CommitInfo,
+  DeliveryProvider,
+  DeliveryRequest,
   Diagnosis,
   ExecutionProvider,
   ProposedPatch,
@@ -30,9 +32,15 @@ export class UnavailableRepositoryProvider implements RepositoryProvider {
   async getRecentCommits(): Promise<CommitInfo[]> {
     return [];
   }
+}
 
-  async createPullRequest(): Promise<PullRequest> {
-    throw new Error("Repository provider is not configured yet");
+export class UnavailableDeliveryProvider implements DeliveryProvider {
+  getName(): string {
+    return "unavailable";
+  }
+
+  async createPullRequest(_input: DeliveryRequest): Promise<PullRequest> {
+    throw new Error("Delivery provider is not configured yet");
   }
 }
 

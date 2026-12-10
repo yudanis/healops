@@ -10,6 +10,7 @@ import {
 } from "../src";
 import {
   FakeAIProvider,
+  FakeDeliveryProvider,
   FakeExecutionProvider,
   FakeMonitoringProvider,
   FakeRepositoryProvider,
@@ -41,6 +42,7 @@ function createHarness(options: HarnessOptions = {}) {
   const storage = new InMemoryStorageProvider();
   const repository = new FakeRepositoryProvider();
   repository.files.set("src/service.ts", "export const service = null;\n");
+  const delivery = new FakeDeliveryProvider();
   const ai = new FakeAIProvider(
     options.diagnosis ?? makeDiagnosis(),
     options.patch ?? makePatch(),
@@ -52,6 +54,7 @@ function createHarness(options: HarnessOptions = {}) {
   const orchestrator = new HealOpsOrchestrator({
     monitoring,
     repository,
+    delivery,
     ai,
     execution,
     storage,
@@ -65,7 +68,7 @@ function createHarness(options: HarnessOptions = {}) {
     },
   });
 
-  return { orchestrator, storage, repository, ai, execution, event };
+  return { orchestrator, storage, repository, delivery, ai, execution, event };
 }
 
 describe("HealOpsOrchestrator.handleIncomingEvent", () => {
@@ -128,7 +131,7 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
     assert.equal(investigation.status, "rejected");
     assert.equal(investigation.error, "repository_not_allowed");
     assert.equal(harness.ai.diagnoseCalls, 0);
-    assert.equal(harness.repository.pullRequests.length, 0);
+    assert.equal(harness.delivery.pullRequests.length, 0);
   });
 
   it("stops without a patch when diagnosis is non-code", async () => {
@@ -146,10 +149,10 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
     assert.equal(investigation.diagnosis?.category, "infrastructure");
     assert.equal(harness.ai.generatePatchCalls, 0);
     assert.equal(harness.execution.inputs.length, 0);
-    assert.equal(harness.repository.pullRequests.length, 0);
+    assert.equal(harness.delivery.pullRequests.length, 0);
   });
 
-  it("verifies a patch and hands the result to the repository provider", async () => {
+  it("verifies a patch and hands the result to the delivery provider", async () => {
     const harness = createHarness();
     const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
 
@@ -173,7 +176,9 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
     assert.equal(verificationInput?.commit, "main");
     assert.notEqual(verificationInput?.repository.ref, harness.event.release);
 
-    const pullRequest = harness.repository.pullRequests[0];
+    const pullRequest = harness.delivery.pullRequests[0];
+    assert.equal(pullRequest?.investigationId, incoming.investigationId);
+    assert.equal(pullRequest?.idempotencyKey, incoming.investigationId);
     assert.equal(pullRequest?.baseBranch, "main");
     assert.equal(pullRequest?.headBranch, "healops/fix-inv-1");
     assert.deepEqual(
@@ -199,7 +204,7 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
 
     assert.equal(investigation.status, "pull_request_created");
     assert.equal(harness.execution.inputs.length, 2);
-    assert.equal(harness.repository.pullRequests.length, 1);
+    assert.equal(harness.delivery.pullRequests.length, 1);
   });
 
   it("records a failed verification and never opens a pull request", async () => {
@@ -216,6 +221,6 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
     assert.equal(investigation.status, "verification_failed");
     assert.equal(investigation.verification?.passed, false);
     assert.equal(harness.execution.inputs.length, 2);
-    assert.equal(harness.repository.pullRequests.length, 0);
+    assert.equal(harness.delivery.pullRequests.length, 0);
   });
 });

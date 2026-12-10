@@ -2,6 +2,7 @@ import type { Logger } from "@healops/shared";
 
 import type { NormalizedErrorEvent } from "../events/normalized-error-event";
 import type { AIProvider, Diagnosis, ProposedPatch } from "../interfaces/ai-provider";
+import type { DeliveryProvider } from "../interfaces/delivery-provider";
 import type { ExecutionProvider, VerificationResult } from "../interfaces/execution-provider";
 import type { MonitoringProvider } from "../interfaces/monitoring-provider";
 import type { NotificationProvider } from "../interfaces/notification-provider";
@@ -28,6 +29,7 @@ export interface AutonomyPolicy {
 export interface OrchestratorDependencies {
   monitoring: MonitoringProvider;
   repository: RepositoryProvider;
+  delivery: DeliveryProvider;
   ai: AIProvider;
   execution: ExecutionProvider;
   storage: StorageProvider;
@@ -116,7 +118,7 @@ export class HealOpsOrchestrator {
    * only then open a pull request.
    */
   async runInvestigation(investigationId: string): Promise<InvestigationRecord> {
-    const { storage, ai, execution, repository, logger } = this.deps;
+    const { storage, ai, execution, repository, delivery, logger } = this.deps;
 
     const investigation = await storage.getInvestigation(investigationId);
     if (!investigation) {
@@ -181,7 +183,9 @@ export class HealOpsOrchestrator {
       });
     }
 
-    const pullRequest = await repository.createPullRequest({
+    const pullRequest = await delivery.createPullRequest({
+      investigationId,
+      idempotencyKey: investigationId,
       repository: repo,
       baseBranch: this.deps.policy.baseBranch,
       headBranch: `healops/fix-${investigationId}`,

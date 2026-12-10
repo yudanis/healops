@@ -45,6 +45,7 @@ packages/
   shared/                 Config loading, structured logger, shared types
   monitoring/sentry/      Sentry webhook verification + normalization
   repositories/github/    Read-only GitHub source/commit adapter
+  delivery/n8n/           Optional signed PR delivery to n8n
 infrastructure/docker/    PostgreSQL (and optional Redis) for local development
 scripts/                  Developer utilities (mock Sentry webhook)
 cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
@@ -62,11 +63,11 @@ cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
 | 6 | GitHub branch/commit/PR delivery | Planned |
 | 7 | Dashboard and end-to-end demo | Planned |
 
-The GitHub read-only adapter (`getFile`, `getRecentCommits`) is implemented and
-tested. Pull-request creation is intentionally deferred. The worker still logs
-the incoming investigation job as a stub; OpenAI diagnosis and worker wiring are
-next. Foundation tests run against fake providers/mocked HTTP and require no
-external services.
+The GitHub read-only adapter (`getFile`, `getRecentCommits`) and the optional
+n8n delivery adapter are implemented and tested. PR delivery is now separate
+from repository reads. The worker still logs the incoming investigation job as a
+stub; OpenAI diagnosis and worker wiring are next. Foundation tests run against
+fake providers/mocked HTTP and require no external services.
 
 ## Prerequisites
 
@@ -120,10 +121,11 @@ yarn test
 The suite covers webhook rejection, event persistence, fingerprint
 deduplication, repository allowlist enforcement, non-code diagnosis handling,
 verification retries/failures, successful pull-request handoff, configuration
-validation, and log redaction in `packages/core`, `packages/shared`, and
-`packages/repositories/github`. GitHub tests cover allowlisting, source
-decoding, commit mapping, path traversal rejection, size limits, and API/rate
-limit failures using a mocked fetch.
+validation, and log redaction in `packages/core`, `packages/shared`,
+`packages/repositories/github`, and `packages/delivery/n8n`. GitHub tests cover
+allowlisting, source decoding, commit mapping, path traversal rejection, size
+limits, and API/rate limit failures. n8n delivery tests cover payload signing,
+webhook headers, timeouts, and response validation using a mocked fetch.
 
 ## API reference
 
@@ -158,6 +160,15 @@ the response. It reads `SENTRY_WEBHOOK_SECRET` from `.env` and exits with a
 clear error if the value is missing or still a placeholder such as `change-me`.
 Set a real development secret before running the mock.
 
+## PR delivery
+
+Repository reads and PR delivery are separate. The optional n8n delivery
+adapter posts a signed `DeliveryRequest` to an external workflow after
+verification passes. Set `DELIVERY_PROVIDER=n8n` and configure
+`N8N_WEBHOOK_URL`/`N8N_WEBHOOK_SECRET`. The workflow contract and signature
+verification are documented in
+[`docs/n8n-pr-delivery.md`](docs/n8n-pr-delivery.md).
+
 ## Environment variables
 
 HealOps (root `.env`):
@@ -179,10 +190,19 @@ HealOps (root `.env`):
 | `GITHUB_TIMEOUT_MS` | `10000` | GitHub request timeout |
 | `OPENAI_API_KEY` | empty | AI provider key |
 | `OPENAI_MODEL` | `gpt-4o-mini` | AI model |
+| `DELIVERY_PROVIDER` | `unavailable` | PR delivery: `unavailable` or `n8n` |
+| `N8N_WEBHOOK_URL` | empty | Signed n8n PR delivery webhook |
+| `N8N_WEBHOOK_SECRET` | empty | HMAC secret for n8n delivery |
+| `N8N_TIMEOUT_MS` | `10000` | n8n delivery timeout |
 | `EXECUTION_TIMEOUT_MS` | `300000` | Verification timeout |
 
 The API and worker load the root `.env` automatically. Prisma CLI scripts load
 it via `dotenv-cli` because Prisma runs from the workspace directory.
+
+When `DELIVERY_PROVIDER=n8n`, both `N8N_WEBHOOK_URL` and
+`N8N_WEBHOOK_SECRET` are required. See
+[`docs/n8n-pr-delivery.md`](docs/n8n-pr-delivery.md) for the webhook contract,
+signature verification, and workflow outline.
 
 Configuration is validated at startup. Invalid ports, timeouts, URLs,
 repository IDs, project mappings, or branch names cause a `ConfigurationError`

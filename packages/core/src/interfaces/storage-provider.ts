@@ -2,7 +2,7 @@ import type { NormalizedErrorEvent } from "../events/normalized-error-event";
 import type { InvestigationStatus } from "../orchestrator/investigation-status";
 import type { Diagnosis, ProposedPatch } from "./ai-provider";
 import type { VerificationResult } from "./execution-provider";
-import type { PullRequest } from "./repository-provider";
+import type { PullRequest } from "./delivery-provider";
 
 export interface InvestigationRecord {
   id: string;

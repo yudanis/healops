@@ -35,6 +35,19 @@ export interface OpenAiConfig {
   model: string;
 }
 
+export type DeliveryProviderName = "unavailable" | "n8n";
+
+export interface N8nConfig {
+  webhookUrl?: string;
+  secret?: string;
+  timeoutMs: number;
+}
+
+export interface DeliveryConfig {
+  provider: DeliveryProviderName;
+  n8n: N8nConfig;
+}
+
 export interface ExecutionConfig {
   timeoutMs: number;
 }
@@ -48,6 +61,7 @@ export interface AppConfig {
   sentry: SentryConfig;
   github: GithubConfig;
   openai: OpenAiConfig;
+  delivery: DeliveryConfig;
   execution: ExecutionConfig;
 }
 
@@ -60,6 +74,9 @@ const DEFAULT_BASE_BRANCH = "main";
 const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 const DEFAULT_GITHUB_TIMEOUT_MS = 10_000;
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+const DEFAULT_N8N_TIMEOUT_MS = 10_000;
+const DEFAULT_DELIVERY_PROVIDER = "unavailable";
+const DELIVERY_PROVIDERS = new Set(["unavailable", "n8n"]);
 const DEFAULT_EXECUTION_TIMEOUT_MS = 300_000;
 const MAX_EXECUTION_TIMEOUT_MS = 86_400_000;
 const VALID_NODE_ENVS = new Set([
@@ -321,6 +338,53 @@ export function loadConfig(env?: Env): AppConfig {
     source.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
   const openaiApiKey = source.OPENAI_API_KEY?.trim() || undefined;
 
+  const deliveryProviderValue =
+    source.DELIVERY_PROVIDER?.trim().toLowerCase() ||
+    DEFAULT_DELIVERY_PROVIDER;
+  let deliveryProvider: DeliveryProviderName = "unavailable";
+  if (DELIVERY_PROVIDERS.has(deliveryProviderValue)) {
+    deliveryProvider = deliveryProviderValue as DeliveryProviderName;
+  } else {
+    issues.push(
+      "DELIVERY_PROVIDER must be one of unavailable, n8n",
+    );
+  }
+
+  const n8nWebhookUrl = source.N8N_WEBHOOK_URL?.trim() || undefined;
+  if (n8nWebhookUrl) {
+    validateUrl("N8N_WEBHOOK_URL", n8nWebhookUrl, ["http:", "https:"], issues);
+    if (isProduction && deliveryProvider === "n8n") {
+      try {
+        if (new URL(n8nWebhookUrl).protocol !== "https:") {
+          issues.push("N8N_WEBHOOK_URL must use https in production");
+        }
+      } catch {
+        // validateUrl already reported the malformed URL.
+      }
+    }
+  }
+  const n8nSecret = sanitizeSecret(source.N8N_WEBHOOK_SECRET);
+  if (deliveryProvider === "n8n") {
+    if (!n8nWebhookUrl) {
+      issues.push(
+        "N8N_WEBHOOK_URL is required when DELIVERY_PROVIDER is n8n",
+      );
+    }
+    if (!n8nSecret) {
+      issues.push(
+        "N8N_WEBHOOK_SECRET is required when DELIVERY_PROVIDER is n8n",
+      );
+    }
+  }
+  const n8nTimeoutMs = parseIntInRange(
+    "N8N_TIMEOUT_MS",
+    source.N8N_TIMEOUT_MS,
+    DEFAULT_N8N_TIMEOUT_MS,
+    1_000,
+    120_000,
+    issues,
+  );
+
   if (issues.length > 0) {
     throw new ConfigurationError(issues);
   }
@@ -353,6 +417,14 @@ export function loadConfig(env?: Env): AppConfig {
     openai: {
       apiKey: openaiApiKey,
       model: openaiModel,
+    },
+    delivery: {
+      provider: deliveryProvider,
+      n8n: {
+        webhookUrl: n8nWebhookUrl,
+        secret: n8nSecret,
+        timeoutMs: n8nTimeoutMs,
+      },
     },
     execution: {
       timeoutMs: executionTimeoutMs,
