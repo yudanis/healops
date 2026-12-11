@@ -114,6 +114,54 @@ export class HealOpsOrchestrator {
   }
 
   /**
+   * Stage 2 only: gather source context and persist a structured diagnosis.
+   * This is used while patch generation/verification providers are still being
+   * built; it never calls the delivery provider.
+   */
+  async runDiagnosis(investigationId: string): Promise<InvestigationRecord> {
+    const { storage, ai, logger } = this.deps;
+
+    const investigation = await storage.getInvestigation(investigationId);
+    if (!investigation) {
+      throw new Error(`Investigation ${investigationId} not found`);
+    }
+
+    const event = investigation.event;
+    if (!this.isRepositoryAllowed(event.repositoryId)) {
+      logger.warn("Repository is not allowlisted", {
+        investigationId,
+        repositoryId: event.repositoryId,
+      });
+      return storage.updateInvestigation(investigationId, {
+        status: "rejected",
+        error: "repository_not_allowed",
+      });
+    }
+
+    const repo = repositoryRefFromId(event.repositoryId);
+    repo.ref = this.deps.policy.baseBranch;
+
+    await storage.updateInvestigation(investigationId, {
+      status: "investigating",
+    });
+
+    const context = await this.gatherContext(event, repo);
+    const diagnosis = await ai.diagnose(context);
+
+    logger.info("Diagnosis complete", {
+      investigationId,
+      category: diagnosis.category,
+      confidence: diagnosis.confidence,
+      suspectFiles: diagnosis.suspectFiles,
+    });
+
+    return storage.updateInvestigation(investigationId, {
+      status: "diagnosed",
+      diagnosis,
+    });
+  }
+
+  /**
    * Stages 2-5: investigate, generate a patch, verify it in isolation, and
    * only then open a pull request.
    */

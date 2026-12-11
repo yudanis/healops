@@ -11,8 +11,12 @@
     "test": "echo \"@healops/worker: no tests yet\""
   },
   "dependencies": {
+    "@healops/ai-openai": "*",
     "@healops/core": "*",
+    "@healops/repository-github": "*",
     "@healops/shared": "*",
+    "@healops/storage-prisma": "*",
+    "@prisma/client": "^5.22.0",
     "bullmq": "^5.34.0",
     "ioredis": "^5.4.1"
   },

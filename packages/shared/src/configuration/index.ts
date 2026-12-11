@@ -33,6 +33,8 @@ export interface GithubConfig {
 export interface OpenAiConfig {
   apiKey?: string;
   model: string;
+  baseUrl: string;
+  timeoutMs: number;
 }
 
 export type DeliveryProviderName = "unavailable" | "n8n";
@@ -74,6 +76,8 @@ const DEFAULT_BASE_BRANCH = "main";
 const DEFAULT_GITHUB_API_URL = "https://api.github.com";
 const DEFAULT_GITHUB_TIMEOUT_MS = 10_000;
 const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1";
+const DEFAULT_OPENAI_TIMEOUT_MS = 30_000;
 const DEFAULT_N8N_TIMEOUT_MS = 10_000;
 const DEFAULT_DELIVERY_PROVIDER = "unavailable";
 const DELIVERY_PROVIDERS = new Set(["unavailable", "n8n"]);
@@ -337,6 +341,17 @@ export function loadConfig(env?: Env): AppConfig {
   const openaiModel =
     source.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
   const openaiApiKey = source.OPENAI_API_KEY?.trim() || undefined;
+  const openaiBaseUrl =
+    source.OPENAI_BASE_URL?.trim() || DEFAULT_OPENAI_BASE_URL;
+  validateUrl("OPENAI_BASE_URL", openaiBaseUrl, ["https:"], issues);
+  const openaiTimeoutMs = parseIntInRange(
+    "OPENAI_TIMEOUT_MS",
+    source.OPENAI_TIMEOUT_MS,
+    DEFAULT_OPENAI_TIMEOUT_MS,
+    1_000,
+    120_000,
+    issues,
+  );
 
   const deliveryProviderValue =
     source.DELIVERY_PROVIDER?.trim().toLowerCase() ||
@@ -417,6 +432,8 @@ export function loadConfig(env?: Env): AppConfig {
     openai: {
       apiKey: openaiApiKey,
       model: openaiModel,
+      baseUrl: openaiBaseUrl,
+      timeoutMs: openaiTimeoutMs,
     },
     delivery: {
       provider: deliveryProvider,

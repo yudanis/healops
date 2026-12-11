@@ -22,6 +22,7 @@ async function bootstrap(): Promise<void> {
     .setVersion("0.1.0")
     .addTag("health", "Service liveness")
     .addTag("webhooks", "Incoming monitoring provider webhooks")
+    .addTag("investigations", "Investigation status and diagnosis")
     .build();
 
   const document = SwaggerModule.createDocument(app, swaggerConfig);

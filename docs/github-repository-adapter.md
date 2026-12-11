@@ -5,8 +5,9 @@ access to an allowlisted GitHub repository. It implements the core
 `RepositoryProvider` interface so the orchestrator can request source files and
 recent commits without depending on GitHub directly.
 
-The adapter is currently **not wired into the worker**. It is the trusted
-boundary that will supply repository context to the eventual AI diagnosis step.
+The adapter is wired into the worker's diagnosis stage. It supplies bounded
+source-file and commit context to the orchestrator, which passes redacted,
+data-only context to the OpenAI diagnosis adapter.
 
 ## Components
 
@@ -120,15 +121,14 @@ All requests go through one private method:
 
 ## Current limitations
 
-- Not wired into `apps/worker`; the worker is still a stub.
-- No OpenAI diagnosis adapter yet.
 - No retries or backoff for transient GitHub failures.
 - No multi-page commit retrieval beyond the 100-commit page limit.
 - No caching.
 - No branch validation or directory listing.
 - PR creation is not part of this adapter; it is handled by a delivery provider.
-- Non-file, unrecognized-encoding, and oversized responses are not normalized
-  into a diagnosis-ready context yet.
+- Non-file, unrecognized-encoding, and oversized responses are skipped rather
+  than normalized into diagnosis context.
+- The live diagnosis path has not yet been verified with a real GitHub token.
 
 ## Testing
 

@@ -39,6 +39,8 @@ describe("loadConfig", () => {
     assert.equal(config.github.apiUrl, "https://api.github.com");
     assert.equal(config.github.timeoutMs, 10_000);
     assert.equal(config.openai.model, "gpt-4o-mini");
+    assert.equal(config.openai.baseUrl, "https://api.openai.com/v1");
+    assert.equal(config.openai.timeoutMs, 30_000);
     assert.equal(config.delivery.provider, "unavailable");
     assert.equal(config.delivery.n8n.webhookUrl, undefined);
     assert.equal(config.delivery.n8n.timeoutMs, 10_000);
@@ -63,6 +65,8 @@ describe("loadConfig", () => {
       N8N_TIMEOUT_MS: "2500",
       EXECUTION_TIMEOUT_MS: "1500",
       OPENAI_MODEL: "gpt-test",
+      OPENAI_BASE_URL: "https://openai.example.test/v1",
+      OPENAI_TIMEOUT_MS: "4500",
     });
 
     assert.equal(config.api.port, 4100);
@@ -84,6 +88,8 @@ describe("loadConfig", () => {
     assert.equal(config.delivery.n8n.timeoutMs, 2500);
     assert.equal(config.execution.timeoutMs, 1500);
     assert.equal(config.openai.model, "gpt-test");
+    assert.equal(config.openai.baseUrl, "https://openai.example.test/v1");
+    assert.equal(config.openai.timeoutMs, 4500);
   });
 
   it("rejects unsupported delivery providers", () => {

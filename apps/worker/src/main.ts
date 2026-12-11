@@ -1,4 +1,9 @@
 import IORedis from "ioredis";
+import { PrismaClient } from "@prisma/client";
+import { HealOpsOrchestrator } from "@healops/core";
+import { OpenAiProvider } from "@healops/ai-openai";
+import { GitHubRepositoryProvider } from "@healops/repository-github";
+import { PrismaStorageProvider } from "@healops/storage-prisma";
 import { createLogger, loadConfig } from "@healops/shared";
 
 import {
@@ -7,9 +12,51 @@ import {
   type InvestigationJobData,
   type InvestigationJobResult,
 } from "./queue";
+import {
+  UnavailableDeliveryProvider,
+  UnavailableExecutionProvider,
+  UnavailableMonitoringProvider,
+} from "./unavailable-providers";
 
 const config = loadConfig();
 const logger = createLogger("worker");
+
+if (!config.openai.apiKey) {
+  logger.warn("OPENAI_API_KEY is not set; diagnosis jobs will fail");
+}
+if (config.github.allowedRepositories.length === 0) {
+  logger.warn("GITHUB_ALLOWED_REPOSITORIES is empty; all repositories will be rejected");
+}
+
+const prisma = new PrismaClient();
+const storage = new PrismaStorageProvider(prisma);
+const repository = new GitHubRepositoryProvider({
+  token: config.github.token,
+  allowedRepositories: config.github.allowedRepositories,
+  apiUrl: config.github.apiUrl,
+  timeoutMs: config.github.timeoutMs,
+});
+const ai = new OpenAiProvider({
+  apiKey: config.openai.apiKey ?? "",
+  model: config.openai.model,
+  baseUrl: config.openai.baseUrl,
+  timeoutMs: config.openai.timeoutMs,
+});
+
+const orchestrator = new HealOpsOrchestrator({
+  monitoring: new UnavailableMonitoringProvider(),
+  repository,
+  delivery: new UnavailableDeliveryProvider(),
+  ai,
+  execution: new UnavailableExecutionProvider(),
+  storage,
+  logger,
+  policy: {
+    maxRepairAttempts: 2,
+    allowedRepositories: config.github.allowedRepositories,
+    baseBranch: config.github.baseBranch,
+  },
+});
 
 const connection = new IORedis(config.redis.url, {
   maxRetriesPerRequest: null,
@@ -23,15 +70,51 @@ const worker = createInvestigationWorker(
   connection,
   async (job): Promise<InvestigationJobResult> => {
     const data = job.data as InvestigationJobData;
-    logger.info("Processing investigation job (stub)", {
+    logger.info("Running diagnosis", {
       jobId: job.id,
       investigationId: data.investigationId,
       repositoryId: data.event.repositoryId,
     });
 
-    // Day 2/3: wire concrete providers into HealOpsOrchestrator and call
-    // runInvestigation() here.
-    return { investigationId: data.investigationId, status: "queued" };
+    try {
+      const investigation = await orchestrator.runDiagnosis(
+        data.investigationId,
+      );
+      logger.info("Diagnosis persisted", {
+        investigationId: investigation.id,
+        status: investigation.status,
+        category: investigation.diagnosis?.category,
+        confidence: investigation.diagnosis?.confidence,
+      });
+      return {
+        investigationId: investigation.id,
+        status: investigation.status,
+      };
+    } catch (error) {
+      const message = (
+        error instanceof Error ? error.message : String(error)
+      ).slice(0, 2_000);
+      logger.error("Diagnosis failed", {
+        jobId: job.id,
+        investigationId: data.investigationId,
+        error: message,
+      });
+      await storage
+        .updateInvestigation(data.investigationId, {
+          status: "rejected",
+          error: `investigation_failed:${message}`,
+        })
+        .catch((updateError: unknown) => {
+          logger.error("Failed to record investigation failure", {
+            investigationId: data.investigationId,
+            error:
+              updateError instanceof Error
+                ? updateError.message
+                : String(updateError),
+          });
+        });
+      throw error;
+    }
   },
 );
 
@@ -54,6 +137,7 @@ async function shutdown(signal: string): Promise<void> {
   logger.info("Worker shutting down", { signal });
   await worker.close();
   await connection.quit();
+  await prisma.$disconnect();
   process.exit(0);
 }
 

@@ -224,3 +224,40 @@ describe("HealOpsOrchestrator.runInvestigation", () => {
     assert.equal(harness.delivery.pullRequests.length, 0);
   });
 });
+
+describe("HealOpsOrchestrator.runDiagnosis", () => {
+  it("persists a diagnosis without generating a patch or PR", async () => {
+    const harness = createHarness();
+    const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
+
+    const investigation = await harness.orchestrator.runDiagnosis(
+      incoming.investigationId!,
+    );
+
+    assert.equal(investigation.status, "diagnosed");
+    assert.equal(investigation.diagnosis?.summary, "Handle missing session");
+    assert.equal(harness.ai.diagnoseCalls, 1);
+    assert.equal(harness.ai.generatePatchCalls, 0);
+    assert.equal(harness.execution.inputs.length, 0);
+    assert.equal(harness.delivery.pullRequests.length, 0);
+    assert.equal(
+      harness.ai.lastInvestigationContext?.files[0]?.path,
+      "src/service.ts",
+    );
+  });
+
+  it("rejects a repository outside the allowlist before diagnosis", async () => {
+    const harness = createHarness({
+      allowedRepositories: ["someone/else"],
+    });
+    const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
+
+    const investigation = await harness.orchestrator.runDiagnosis(
+      incoming.investigationId!,
+    );
+
+    assert.equal(investigation.status, "rejected");
+    assert.equal(investigation.error, "repository_not_allowed");
+    assert.equal(harness.ai.diagnoseCalls, 0);
+  });
+});

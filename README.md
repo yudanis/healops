@@ -45,6 +45,8 @@ packages/
   shared/                 Config loading, structured logger, shared types
   monitoring/sentry/      Sentry webhook verification + normalization
   repositories/github/    Read-only GitHub source/commit adapter
+  ai/openai/              OpenAI structured diagnosis adapter
+  storage/prisma/         Shared Prisma storage provider (API + worker)
   delivery/n8n/           Optional signed PR delivery to n8n
 infrastructure/docker/    PostgreSQL (and optional Redis) for local development
 scripts/                  Developer utilities (mock Sentry webhook)
@@ -63,11 +65,12 @@ cubetimer/                Monitored CubeTimer app (separate, gitignored repo)
 | 6 | GitHub branch/commit/PR delivery | Planned |
 | 7 | Dashboard and end-to-end demo | Planned |
 
-The GitHub read-only adapter (`getFile`, `getRecentCommits`) and the optional
-n8n delivery adapter are implemented and tested. PR delivery is now separate
-from repository reads. The worker still logs the incoming investigation job as a
-stub; OpenAI diagnosis and worker wiring are next. Foundation tests run against
-fake providers/mocked HTTP and require no external services.
+The GitHub read-only adapter (`getFile`, `getRecentCommits`), OpenAI structured
+diagnosis, shared Prisma storage, and the optional n8n delivery adapter are
+implemented and tested. The worker now runs the diagnosis stage: it gathers
+source context, requests an evidence-based diagnosis, and persists it. Patch
+generation, isolated verification, and PR delivery wiring are next. Tests run
+against fake providers/mocked HTTP and require no external services.
 
 ## Prerequisites
 
@@ -98,7 +101,7 @@ yarn prisma:migrate
 yarn dev:api                # http://localhost:4000
 yarn dev:worker
 
-# 5. Run foundation tests (no external services required)
+# 5. Run tests (no external services required)
 yarn test
 ```
 
@@ -111,21 +114,22 @@ open http://localhost:4000/docs
 
 ## Testing
 
-Foundation tests use Node's built-in test runner with `tsx` and fake providers.
-They do not require PostgreSQL, Redis, Sentry, GitHub, OpenAI, or Docker.
+Tests use Node's built-in test runner with `tsx` and fake providers. They do not
+require PostgreSQL, Redis, Sentry, GitHub, OpenAI, or Docker.
 
 ```bash
 yarn test
 ```
 
 The suite covers webhook rejection, event persistence, fingerprint
-deduplication, repository allowlist enforcement, non-code diagnosis handling,
-verification retries/failures, successful pull-request handoff, configuration
-validation, and log redaction in `packages/core`, `packages/shared`,
-`packages/repositories/github`, and `packages/delivery/n8n`. GitHub tests cover
+deduplication, diagnosis-only runs, repository allowlist enforcement, non-code
+diagnosis handling, verification retries/failures, successful pull-request
+handoff, configuration validation, and log redaction. GitHub tests cover
 allowlisting, source decoding, commit mapping, path traversal rejection, size
-limits, and API/rate limit failures. n8n delivery tests cover payload signing,
-webhook headers, timeouts, and response validation using a mocked fetch.
+limits, and API/rate limit failures. OpenAI tests cover prompt context/redaction,
+structured/fenced JSON parsing, invalid responses, API errors, timeouts, and
+missing keys. n8n delivery tests cover payload signing, webhook headers,
+timeouts, and response validation using a mocked fetch.
 
 ## API reference
 
@@ -138,6 +142,7 @@ OpenAPI JSON: `http://localhost:4000/docs-json`
 | GET | `/docs` | Swagger UI |
 | GET | `/docs-json` | OpenAPI 3 document |
 | POST | `/webhooks/sentry` | Signed Sentry issue-alert webhook |
+| GET | `/investigations/:id` | Investigation status and diagnosis |
 
 `POST /webhooks/sentry` requires the `Sentry-Hook-Signature` header: an
 HMAC-SHA256 hex digest of the raw request body using `SENTRY_WEBHOOK_SECRET`.
@@ -159,6 +164,24 @@ This posts a correctly signed Sentry-shaped payload to the local API and prints
 the response. It reads `SENTRY_WEBHOOK_SECRET` from `.env` and exits with a
 clear error if the value is missing or still a placeholder such as `change-me`.
 Set a real development secret before running the mock.
+
+## Diagnosis pipeline
+
+The worker consumes `healops-investigations` jobs and calls
+`HealOpsOrchestrator.runDiagnosis()`. That stage:
+
+1. rejects repositories outside `GITHUB_ALLOWED_REPOSITORIES`;
+2. reads stack-trace source files and recent commits through the GitHub adapter;
+3. asks OpenAI for bounded, evidence-based JSON with a confidence score and
+   suspect files;
+4. persists the investigation with status `diagnosed`.
+
+Inspect results at `GET /investigations/:id` or in Swagger. This stage needs
+`OPENAI_API_KEY`, `GITHUB_TOKEN`, and a non-empty allowlist; it never generates a
+patch or opens a pull request. See
+[`docs/openai-diagnosis-adapter.md`](docs/openai-diagnosis-adapter.md) for
+context limits, validation, and safety boundaries. Configuration is documented
+below.
 
 ## PR delivery
 
@@ -190,6 +213,8 @@ HealOps (root `.env`):
 | `GITHUB_TIMEOUT_MS` | `10000` | GitHub request timeout |
 | `OPENAI_API_KEY` | empty | AI provider key |
 | `OPENAI_MODEL` | `gpt-4o-mini` | AI model |
+| `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible API base URL (HTTPS) |
+| `OPENAI_TIMEOUT_MS` | `30000` | OpenAI request timeout |
 | `DELIVERY_PROVIDER` | `unavailable` | PR delivery: `unavailable` or `n8n` |
 | `N8N_WEBHOOK_URL` | empty | Signed n8n PR delivery webhook |
 | `N8N_WEBHOOK_SECRET` | empty | HMAC secret for n8n delivery |
@@ -220,7 +245,7 @@ never include secret values.
 | `yarn dev:worker` | Build packages, then run the worker in watch mode |
 | `yarn build` | Build packages, API, and worker |
 | `yarn typecheck` | Build packages and typecheck API + worker |
-| `yarn test` | Run shared/core foundation tests with fake providers |
+| `yarn test` | Run package tests with fake providers/mocked HTTP |
 | `yarn db:up` / `yarn db:down` | Start/stop the HealOps PostgreSQL container |
 | `yarn prisma:generate` | Regenerate the Prisma client |
 | `yarn prisma:migrate` | Apply migrations in development |
