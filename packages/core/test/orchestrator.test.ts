@@ -261,3 +261,53 @@ describe("HealOpsOrchestrator.runDiagnosis", () => {
     assert.equal(harness.ai.diagnoseCalls, 0);
   });
 });
+
+describe("HealOpsOrchestrator.runPatchGeneration", () => {
+  it("persists a patch without verifying or opening a PR", async () => {
+    const harness = createHarness();
+    const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
+    await harness.orchestrator.runDiagnosis(incoming.investigationId!);
+
+    const investigation = await harness.orchestrator.runPatchGeneration(
+      incoming.investigationId!,
+    );
+
+    assert.equal(investigation.status, "patch_generated");
+    assert.equal(investigation.patch?.summary, "Guard null session");
+    assert.equal(harness.ai.generatePatchCalls, 1);
+    assert.equal(
+      harness.ai.lastPatchContext?.diagnosis.summary,
+      "Handle missing session",
+    );
+    assert.equal(harness.execution.inputs.length, 0);
+    assert.equal(harness.delivery.pullRequests.length, 0);
+  });
+
+  it("refuses to patch a non-code diagnosis", async () => {
+    const harness = createHarness({
+      diagnosis: makeDiagnosis({ category: "configuration" }),
+    });
+    const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
+    await harness.orchestrator.runDiagnosis(incoming.investigationId!);
+
+    const investigation = await harness.orchestrator.runPatchGeneration(
+      incoming.investigationId!,
+    );
+
+    assert.equal(investigation.status, "rejected");
+    assert.equal(investigation.error, "no_code_change:configuration");
+    assert.equal(harness.ai.generatePatchCalls, 0);
+  });
+
+  it("requires a stored diagnosis", async () => {
+    const harness = createHarness();
+    const incoming = await harness.orchestrator.handleIncomingEvent("{}", {});
+
+    await assert.rejects(
+      () =>
+        harness.orchestrator.runPatchGeneration(incoming.investigationId!),
+      /has no diagnosis/,
+    );
+    assert.equal(harness.ai.generatePatchCalls, 0);
+  });
+});

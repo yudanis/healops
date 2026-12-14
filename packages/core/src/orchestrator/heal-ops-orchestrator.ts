@@ -162,6 +162,74 @@ export class HealOpsOrchestrator {
   }
 
   /**
+   * Stage 3 only: generate and persist a minimal patch from a stored diagnosis.
+   * Verification and delivery are intentionally not called.
+   */
+  async runPatchGeneration(
+    investigationId: string,
+  ): Promise<InvestigationRecord> {
+    const { storage, ai, logger } = this.deps;
+
+    const investigation = await storage.getInvestigation(investigationId);
+    if (!investigation) {
+      throw new Error(`Investigation ${investigationId} not found`);
+    }
+
+    const event = investigation.event;
+    if (!this.isRepositoryAllowed(event.repositoryId)) {
+      logger.warn("Repository is not allowlisted", {
+        investigationId,
+        repositoryId: event.repositoryId,
+      });
+      return storage.updateInvestigation(investigationId, {
+        status: "rejected",
+        error: "repository_not_allowed",
+      });
+    }
+
+    if (!investigation.diagnosis) {
+      throw new Error(
+        `Investigation ${investigationId} has no diagnosis to patch`,
+      );
+    }
+    if (
+      investigation.diagnosis.category === "infrastructure" ||
+      investigation.diagnosis.category === "configuration"
+    ) {
+      logger.info("Diagnosis is non-code; refusing patch generation", {
+        investigationId,
+        category: investigation.diagnosis.category,
+      });
+      return storage.updateInvestigation(investigationId, {
+        status: "rejected",
+        error: `no_code_change:${investigation.diagnosis.category}`,
+      });
+    }
+    if (investigation.patch) {
+      return investigation;
+    }
+
+    const repo = repositoryRefFromId(event.repositoryId);
+    repo.ref = this.deps.policy.baseBranch;
+    const context = await this.gatherContext(event, repo);
+    const patch = await ai.generatePatch({
+      ...context,
+      diagnosis: investigation.diagnosis,
+    });
+
+    logger.info("Patch generated", {
+      investigationId,
+      files: patch.files.length,
+      regressionTests: patch.regressionTests.length,
+    });
+
+    return storage.updateInvestigation(investigationId, {
+      status: "patch_generated",
+      patch,
+    });
+  }
+
+  /**
    * Stages 2-5: investigate, generate a patch, verify it in isolation, and
    * only then open a pull request.
    */

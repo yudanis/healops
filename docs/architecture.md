@@ -2,10 +2,10 @@
 
 **Status:** Milestone 1 (foundation) and Milestone 2 (Sentry ingestion) are
 implemented. Milestone 3 (repository and AI investigation) is implemented
-through diagnosis: the worker gathers GitHub context, calls OpenAI, and persists
-a structured diagnosis. Live end-to-end diagnosis still requires API
-credentials. Patch generation, isolated verification, and PR-delivery wiring
-remain.
+through diagnosis. Patch generation and regression-test generation are
+implemented behind the AI provider and wired into the worker. Live end-to-end
+verification still requires API credentials. Isolated Docker verification and
+PR-delivery wiring remain.
 
 This document records the architecture that actually exists in the repository.
 It is intentionally narrower than the implementation blueprint.
@@ -30,8 +30,15 @@ PostgreSQL                                              [ BullMQ worker ]
                                                persist status=diagnosed
                                                               |
                                                               v
-                                                    future: patch ->
-                                                    verify -> delivery
+                                                   OpenAI patch +
+                                                  regression tests
+                                                              |
+                                                              v
+                                             persist status=patch_generated
+                                                              |
+                                                              v
+                                                    future: verify ->
+                                                    delivery
                                                     (GitHub or n8n)
 ```
 
@@ -39,9 +46,9 @@ PostgreSQL                                              [ BullMQ worker ]
   normalized events/investigations, and enqueues jobs. It never executes
   repository code.
 - **Worker** (`apps/worker`): consumes `healops-investigations` jobs and runs
-  the diagnosis stage with the shared Prisma storage, GitHub, and OpenAI
-  providers. Monitoring, execution, and delivery are explicit unavailable
-  placeholders until their stages are wired.
+  diagnosis plus patch generation with the shared Prisma storage, GitHub, and
+  OpenAI providers. Monitoring, execution, and delivery are explicit
+  unavailable placeholders until their stages are wired.
 - **Core** (`packages/core`): provider-independent event contracts, provider
   interfaces, investigation statuses, queue contract, and the orchestrator.
 - **Shared** (`packages/shared`): configuration loading/validation, structured
@@ -52,8 +59,9 @@ PostgreSQL                                              [ BullMQ worker ]
   recent-commit retrieval. See
   [`github-repository-adapter.md`](./github-repository-adapter.md) for its flow.
 - **OpenAI adapter** (`packages/ai/openai`): sends bounded, redacted
-  investigation context and validates a structured `Diagnosis`. It never treats
-  repository text or error text as instructions. See
+  investigation context, validates a structured `Diagnosis`, and generates a
+  validated `ProposedPatch` with regression tests. It never treats repository
+  text or error text as instructions. See
   [`openai-diagnosis-adapter.md`](./openai-diagnosis-adapter.md).
 - **Storage adapter** (`packages/storage/prisma`): the shared Prisma-backed
   `StorageProvider` used by the API and worker without NestJS dependencies.
@@ -140,13 +148,23 @@ recursively, including nested objects and circular references.
 
 ## Investigation behavior
 
-`HealOpsOrchestrator.runDiagnosis()` is the currently wired worker path:
+The worker currently runs two stages:
+
+`HealOpsOrchestrator.runDiagnosis()`
 
 1. reject repositories outside the allowlist;
 2. set the investigation to `investigating`;
 3. read source context from stack-trace paths and recent commits;
 4. ask the AI provider for a structured diagnosis;
 5. persist status `diagnosed` with the diagnosis and evidence.
+
+`HealOpsOrchestrator.runPatchGeneration()`
+
+1. require the stored diagnosis and re-check the allowlist;
+2. reject infrastructure/configuration diagnoses without generating code;
+3. re-read source context and ask the AI provider for a minimal patch;
+4. validate source/test paths and complete file contents;
+5. persist status `patch_generated`; never verify, execute, or deliver.
 
 `HealOpsOrchestrator.runInvestigation()` remains available for later stages:
 
@@ -179,11 +197,11 @@ yarn workspace @healops/delivery-n8n test
 
 Fakes live in `packages/core/test/fakes.ts` and cover monitoring, storage,
 repository, AI, execution, and logging. The suite covers webhook rejection,
-event persistence, fingerprint deduplication, diagnosis-only runs, allowlist
-rejection, non-code diagnoses, verification retries/failures, successful PR
-handoff, configuration validation, secret redaction, GitHub allowlisting/source
-retrieval, OpenAI prompt/response validation with mocked HTTP, and n8n payload
-signing/response validation with mocked HTTP boundaries.
+event persistence, fingerprint deduplication, diagnosis and patch-generation
+stages, allowlist rejection, non-code diagnoses, verification retries/failures,
+successful PR handoff, configuration validation, secret redaction, GitHub
+allowlisting/source retrieval, OpenAI diagnosis/patch validation with mocked
+HTTP, and n8n payload signing/response validation with mocked HTTP boundaries.
 
 ## Security invariants
 
@@ -205,17 +223,17 @@ signing/response validation with mocked HTTP boundaries.
 | 1 | Foundation: monorepo, contracts, config, logging, fakes/tests | Done |
 | 2 | Sentry webhook ingestion, persistence, deduplication, enqueue | Done |
 | 3 | GitHub read access + AI diagnosis | In progress |
-| 4 | Patch and regression-test generation | Planned |
+| 4 | Patch and regression-test generation | In progress |
 | 5 | Isolated Docker verification | Planned |
 | 6 | GitHub branch/commit/PR delivery | Planned |
 | 7 | Dashboard and end-to-end demo | Planned |
 
 ### Known gaps
 
-- The diagnosis path has not been verified live against real OpenAI/GitHub
-  credentials yet; tests use mocked HTTP.
-- Patch generation returns `OpenAiNotImplementedError`; Docker execution and
-  the dashboard do not exist yet.
+- The diagnosis and patch-generation paths have not been verified live against
+  real OpenAI/GitHub credentials yet; tests use mocked HTTP.
+- Patches are generated and persisted but cannot be applied or verified yet;
+  Docker execution and the dashboard do not exist.
 - The n8n delivery adapter is not wired into the worker.
 - Direct GitHub PR delivery is not implemented; PR creation is an external
   `DeliveryProvider` concern now.

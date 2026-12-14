@@ -77,14 +77,24 @@ const worker = createInvestigationWorker(
     });
 
     try {
-      const investigation = await orchestrator.runDiagnosis(
+      const diagnosed = await orchestrator.runDiagnosis(
         data.investigationId,
       );
       logger.info("Diagnosis persisted", {
+        investigationId: diagnosed.id,
+        status: diagnosed.status,
+        category: diagnosed.diagnosis?.category,
+        confidence: diagnosed.diagnosis?.confidence,
+      });
+
+      const investigation = await orchestrator.runPatchGeneration(
+        diagnosed.id,
+      );
+      logger.info("Patch stage finished", {
         investigationId: investigation.id,
         status: investigation.status,
-        category: investigation.diagnosis?.category,
-        confidence: investigation.diagnosis?.confidence,
+        files: investigation.patch?.files.length,
+        regressionTests: investigation.patch?.regressionTests.length,
       });
       return {
         investigationId: investigation.id,

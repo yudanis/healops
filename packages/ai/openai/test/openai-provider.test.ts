@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Diagnosis, InvestigationContext } from "@healops/core";
+import type {
+  Diagnosis,
+  InvestigationContext,
+  ProposedPatch,
+} from "@healops/core";
 
 import {
   OpenAiApiError,
   OpenAiConfigurationError,
   OpenAiInvalidResponseError,
-  OpenAiNotImplementedError,
   OpenAiProvider,
   OpenAiTimeoutError,
   type OpenAiFetch,
@@ -88,6 +91,25 @@ const validDiagnosis: Diagnosis = {
   evidence: ["The stack trace points at service.ts"],
   suspectFiles: ["apps/api/src/service.ts"],
   rootCause: "The handler dereferences a missing session",
+};
+
+const validPatch: ProposedPatch = {
+  summary: "Handle a missing session",
+  rationale: "Return a controlled error instead of dereferencing undefined.",
+  files: [
+    {
+      path: "apps/api/src/service.ts",
+      content:
+        "export function handler(session) {\n  if (!session) throw new Error(\"missing session\");\n  return session.id;\n}\n",
+    },
+  ],
+  regressionTests: [
+    {
+      path: "apps/api/src/service.test.ts",
+      content:
+        "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { handler } from \"./service\";\n\ntest(\"rejects a missing session\", () => {\n  assert.throws(() => handler(undefined));\n});\n",
+    },
+  ],
 };
 
 describe("OpenAiProvider.diagnose", () => {
@@ -196,18 +218,137 @@ describe("OpenAiProvider.diagnose", () => {
     );
   });
 
-  it("does not implement patch generation yet", async () => {
+});
+
+describe("OpenAiProvider.generatePatch", () => {
+  const patchContext = { ...context, diagnosis: validDiagnosis };
+
+  it("returns complete file contents and a regression test", async () => {
+    const { fetch, calls } = captureFetch(
+      completionResponse(JSON.stringify(validPatch)),
+    );
+    const provider = createProvider(fetch);
+
+    const patch = await provider.generatePatch(patchContext);
+
+    assert.deepEqual(patch, validPatch);
+    assert.equal(calls.length, 1);
+
+    const body = JSON.parse(calls[0].init?.body as string) as {
+      response_format: { type: string };
+      messages: Array<{ role: string; content: string }>;
+    };
+    assert.equal(body.response_format.type, "json_object");
+    assert.match(body.messages[0].content, /smallest root-cause fix/i);
+    assert.match(body.messages[1].content, /Guard a nullable session/);
+    assert.match(body.messages[1].content, /complete file contents/i);
+    assert.match(body.messages[1].content, /\[REDACTED\]/);
+    assert.doesNotMatch(body.messages[1].content, /super-secret/);
+  });
+
+  it("accepts a fenced JSON patch", async () => {
+    const { fetch } = captureFetch(
+      completionResponse(
+        "```json\n" + JSON.stringify(validPatch) + "\n```",
+      ),
+    );
+    const provider = createProvider(fetch);
+
+    const patch = await provider.generatePatch(patchContext);
+
+    assert.equal(patch.summary, validPatch.summary);
+  });
+
+  it("requires at least one source file and one regression test", async () => {
     const provider = createProvider(
-      captureFetch(completionResponse("{}")).fetch,
+      captureFetch(
+        completionResponse(
+          JSON.stringify({ ...validPatch, regressionTests: [] }),
+        ),
+      ).fetch,
     );
 
     await assert.rejects(
-      () =>
-        provider.generatePatch({
-          ...context,
-          diagnosis: validDiagnosis,
-        }),
-      OpenAiNotImplementedError,
+      () => provider.generatePatch(patchContext),
+      OpenAiInvalidResponseError,
+    );
+  });
+
+  it("rejects unsafe and duplicate paths", async () => {
+    for (const path of [
+      "../secret.ts",
+      "/etc/passwd",
+      "C:\\secret.ts",
+      ".env",
+      "node_modules/pkg/index.js",
+      "yarn.lock",
+    ]) {
+      const provider = createProvider(
+        captureFetch(
+          completionResponse(
+            JSON.stringify({
+              ...validPatch,
+              files: [{ path, content: "test" }],
+            }),
+          ),
+        ).fetch,
+      );
+      await assert.rejects(
+        () => provider.generatePatch(patchContext),
+        OpenAiInvalidResponseError,
+      );
+    }
+
+    const duplicate = createProvider(
+      captureFetch(
+        completionResponse(
+          JSON.stringify({
+            ...validPatch,
+            regressionTests: [
+              { ...validPatch.regressionTests[0], path: "apps/api/src/service.ts" },
+            ],
+          }),
+        ),
+      ).fetch,
+    );
+    await assert.rejects(
+      () => duplicate.generatePatch(patchContext),
+      OpenAiInvalidResponseError,
+    );
+  });
+
+  it("rejects oversized file content", async () => {
+    const provider = createProvider(
+      captureFetch(
+        completionResponse(
+          JSON.stringify({
+            ...validPatch,
+            files: [
+              {
+                path: "apps/api/src/service.ts",
+                content: "x".repeat(200_001),
+              },
+            ],
+          }),
+        ),
+      ).fetch,
+    );
+
+    await assert.rejects(
+      () => provider.generatePatch(patchContext),
+      OpenAiInvalidResponseError,
+    );
+  });
+
+  it("requires an API key", async () => {
+    const provider = createProvider(
+      captureFetch(completionResponse("{}")).fetch,
+      { apiKey: "" },
+    );
+
+    await assert.rejects(
+      () => provider.generatePatch(patchContext),
+      OpenAiConfigurationError,
     );
   });
 });

@@ -1,8 +1,9 @@
-# OpenAI Diagnosis Adapter
+# OpenAI Diagnosis and Patch Adapter
 
-`@healops/ai-openai` implements the core `AIProvider` for the diagnosis stage.
-It turns bounded investigation context into a validated `Diagnosis` and is
-wired into the worker. Patch generation is deliberately not implemented yet.
+`@healops/ai-openai` implements the core `AIProvider`. It turns bounded
+investigation context into a validated `Diagnosis`, then turns that diagnosis
+back into a minimal `ProposedPatch` with regression tests. It is wired into the
+worker; isolated verification is the next stage.
 
 ## Flow
 
@@ -22,10 +23,19 @@ sequenceDiagram
     O->>P: diagnose(context)
     P->>P: bound + redact context
     P->>API: POST /chat/completions (JSON mode)
-    API-->>P: content
-    P->>P: strip fences, parse, validate Diagnosis
+    API-->>P: diagnosis JSON
+    P->>P: parse + validate Diagnosis
     P-->>O: Diagnosis
     O->>O: status=diagnosed
+
+    W->>O: runPatchGeneration(investigationId)
+    O->>P: generatePatch(context, diagnosis)
+    P->>P: reject non-code categories
+    P->>API: POST /chat/completions (JSON mode)
+    API-->>P: patch JSON
+    P->>P: parse + validate paths/content
+    P-->>O: ProposedPatch
+    O->>O: status=patch_generated
 ```
 
 ## Context limits
@@ -37,15 +47,15 @@ sequenceDiagram
   to 60,000 characters. Truncated content is marked explicitly.
 - Error messages, stack frames, commit fields, and redacted metadata are capped
   at 4,000 characters or less.
-- Stack traces, filenames, commit messages, metadata, and file content are
-  recursively redacted before being sent.
+- Stack traces, filenames, commit messages, metadata, file content, and prior
+  diagnosis are recursively redacted before being sent.
 - Repository and error text is framed as untrusted evidence, never as model
   instructions.
 
-## Response validation
+## Diagnosis validation
 
 The adapter requests `response_format: json_object`, then accepts raw JSON or a
-single fenced JSON block. A response is rejected unless it includes:
+single fenced JSON block. A diagnosis is rejected unless it includes:
 
 - non-empty `summary`;
 - a valid `category` (`code_defect`, `dependency`, `infrastructure`,
@@ -54,8 +64,24 @@ single fenced JSON block. A response is rejected unless it includes:
 - `evidence` and `suspectFiles` string arrays;
 - optional non-empty `rootCause`.
 
-Typed errors distinguish configuration, timeout, provider API, and invalid
-response failures. Provider response bodies are not copied into errors or logs.
+Infrastructure and configuration diagnoses are persisted but never patched.
+
+## Patch validation
+
+A patch is rejected unless it includes:
+
+- non-empty `summary` and `rationale`;
+- at least one source file and at least one regression test;
+- complete file contents, not diffs;
+- repository-relative POSIX paths with no traversal, absolute paths, NUL bytes,
+  or backslashes;
+- no duplicate paths across source files and tests;
+- no `.git`, `node_modules`, `dist`, `build`, `coverage`, env files, or
+  lockfiles;
+- at most 20 files, 200,000 characters per file, and 1,000,000 characters total;
+- non-empty content.
+
+The adapter never applies a patch or executes generated code.
 
 ## Configuration
 
@@ -67,12 +93,12 @@ OPENAI_TIMEOUT_MS=30000
 ```
 
 The adapter requires an API key at request time. `OPENAI_BASE_URL` may point at
-an OpenAI-compatible gateway, but must use HTTPS. The worker records a failed
-diagnosis and rethrows so BullMQ can apply its normal retry policy.
+an OpenAI-compatible gateway, but must use HTTPS. A failed request is rethrown
+so BullMQ can apply its normal retry policy.
 
 ## Current limitations
 
-- `generatePatch()` throws `OpenAiNotImplementedError`.
-- No streaming, token accounting, or cost tracking.
+- Patches are generated and persisted but not yet applied or verified.
+- No Docker execution provider, streaming, token accounting, or cost tracking.
 - No provider-specific retry/backoff beyond the BullMQ job retry.
 - Live OpenAI/GitHub verification is pending real credentials.
